@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import time
 from dataclasses import dataclass
 from enum import IntEnum
@@ -161,14 +162,22 @@ def run_streamed_primitive(
     typ = action.get("type")
     backend = session.backend or input_controller._LinuxYdotoolWtypeBackend()
     session.backend = backend
-    if typ == "move":
-        backend.move(int(action["x"]), int(action["y"]))
-    elif typ == "click":
-        backend.move(int(action["x"]), int(action["y"]))
-        backend.button_down(input_controller.MouseButton.LEFT)
-        backend.button_up(input_controller.MouseButton.LEFT)
-    else:
-        return {"status": "unsupported", "type": typ}, trace
+    try:
+        if typ == "move":
+            backend.move(int(action["x"]), int(action["y"]))
+        elif typ == "click":
+            backend.move(int(action["x"]), int(action["y"]))
+            backend.button_down(input_controller.MouseButton.LEFT)
+            backend.button_up(input_controller.MouseButton.LEFT)
+        else:
+            return {"status": "unsupported", "type": typ}, trace
+    except (OSError, subprocess.CalledProcessError) as exc:
+        trace.dispatch_ms = (time.monotonic_ns() - t_disp0) / 1e6
+        return {
+            "status": "dispatch_failed",
+            "error": type(exc).__name__,
+            "detail": str(exc)[:200],
+        }, trace
     trace.dispatch_ms = (time.monotonic_ns() - t_disp0) / 1e6
     return {
         "status": "ok",
