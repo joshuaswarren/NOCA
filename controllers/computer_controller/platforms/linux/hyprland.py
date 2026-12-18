@@ -28,8 +28,12 @@ class HyprlandVisualNative:
         self._snapshot=self._initialize()
     def _initialize(self)->X11CapabilitySnapshot:
         session_type=_session_type(self._env)
-        details={'session_type':session_type,'wayland_display':self._env.get('WAYLAND_DISPLAY',''),
-            'hyprland_signature':self._env.get('HYPRLAND_INSTANCE_SIGNATURE',''),'capture_backend':self.capture_backend}
+        details: dict[str, object] = {
+            'session_type': session_type,
+            'wayland_display': self._env.get('WAYLAND_DISPLAY', ''),
+            'hyprland_signature': self._env.get('HYPRLAND_INSTANCE_SIGNATURE', ''),
+            'capture_backend': self.capture_backend,
+        }
         if platform.system()!='Linux': return self._unavailable('non_linux_platform',details)
         if session_type!='wayland': return self._unavailable('wayland_session_required',details)
         if not self._env.get('WAYLAND_DISPLAY','').strip(): return self._unavailable('wayland_display_unavailable',details)
@@ -129,7 +133,8 @@ class HyprlandVisualNative:
         with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp: path=tmp.name
         try:
             self._runner(['grim','-g',geo,path], check=True, env=self._subprocess_env(), timeout=10.0)
-            image_bytes=open(path,'rb').read()
+            with open(path, 'rb') as imgf:
+                image_bytes = imgf.read()
         finally:
             try: os.unlink(path)
             except OSError: pass
