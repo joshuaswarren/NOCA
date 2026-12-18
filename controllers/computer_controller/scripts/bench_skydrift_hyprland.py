@@ -63,11 +63,12 @@ def main() -> int:
             {
                 "result": result,
                 "latency": trace.as_dict(),
+                "capture_wall_ms": capture_wall_ms,
                 "wall_ms": (time.monotonic_ns() - t0) / 1e6,
             }
         )
     totals = [t["latency"]["total_ms"] for t in trials]
-    captures = [t["latency"]["capture_ms"] for t in trials]
+    captures = [t["capture_wall_ms"] for t in trials]
     dispatch_ok = [t for t in trials if t["result"].get("status") == "ok"]
     report = {
         "host": os.environ.get("HOSTNAME", "unknown"),
