@@ -132,6 +132,7 @@ def run_streamed_primitive(
     line: str,
     *,
     deadline_ns: int,
+    frame: FramePush | None = None,
     neural_gate: Callable[[Mapping[str, Any]], SafetyVerdict | None] | None = None,
     vision_prefill_ms: float = 0.0,
     decode_ms: float = 0.0,
@@ -145,7 +146,8 @@ def run_streamed_primitive(
     if merged.severity == SafetySeverity.DENY:
         return {"status": "blocked", "safety": merged.rule_id}, trace
     t_cap0 = time.monotonic_ns()
-    frame = session.push_frame_if_changed(deadline_ns=deadline_ns)
+    if frame is None:
+        frame = session.push_frame_if_changed(deadline_ns=deadline_ns)
     t_cap1 = time.monotonic_ns()
     trace.capture_ms = (t_cap1 - t_cap0) / 1e6
     reason = session.discard_if_stale(action, frame)

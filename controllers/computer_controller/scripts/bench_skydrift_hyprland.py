@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import subprocess
 import sys
 import time
 
@@ -16,8 +17,17 @@ from computer_controller.platforms.linux.cua_skydrift_loop import (
 from computer_controller.platforms.linux.hyprland import create_linux_visual_native
 
 
+def _grim_preflight() -> None:
+    # shortcut: stale ssh grim hangs block screencopy; kill before bench
+    subprocess.run(['pkill', '-9', '-x', 'grim'], check=False)
+
+
 def main() -> int:
-    native = create_linux_visual_native(env=os.environ)
+    _grim_preflight()
+    env = dict(os.environ)
+    env.setdefault('NOCA_GRIM_TIMEOUT_SEC', '25')
+    env.setdefault('NOCA_GRIM_FOCUS', '1')  # full 3200x1600 grim hangs on jwm1 ssh path
+    native = create_linux_visual_native(env=env)
     cap = native.capabilities()
     if not cap.capture_ready:
         print(json.dumps({"error": "capture_not_ready", "reason": cap.reason}))
@@ -44,6 +54,7 @@ def main() -> int:
             session,
             line,
             deadline_ns=deadline,
+            frame=frame,
             neural_gate=lambda a: SafetyVerdict(SafetySeverity.ALLOW, "neural-skip"),
         )
         trials.append(

@@ -129,10 +129,27 @@ class HyprlandVisualNative:
             root=self._client_root(surface_id, geometry.transform)
             if root is None: raise HyprlandUnavailable('root_not_found')
             bounds=root.bounds
+        elif self._env.get('NOCA_GRIM_FOCUS', '').strip().lower() in {'1', 'true', 'yes'}:
+            active = json.loads(self._hyprctl(['activewindow', '-j']))
+            if active.get('address'):
+                at = active.get('at', [0, 0])
+                sz = active.get('size', [0, 0])
+                bounds = NativeRect(
+                    x=int(at[0]),
+                    y=int(at[1]),
+                    width=int(sz[0]),
+                    height=int(sz[1]),
+                )
         geo=f"{bounds.x},{bounds.y} {bounds.width}x{bounds.height}"
         with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp: path=tmp.name
         try:
-            self._runner(['grim','-g',geo,path], check=True, env=self._subprocess_env(), timeout=10.0)
+            grim_timeout = float(self._env.get('NOCA_GRIM_TIMEOUT_SEC', '10') or 10)
+            self._runner(
+                ['grim', '-g', geo, path],
+                check=True,
+                env=self._subprocess_env(),
+                timeout=grim_timeout,
+            )
             with open(path, 'rb') as imgf:
                 image_bytes = imgf.read()
         finally:
