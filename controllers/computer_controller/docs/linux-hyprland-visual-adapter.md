@@ -67,3 +67,19 @@ Logged-in Hyprland on **jwm1-linux** (Omarchy):
 - Virtual desktop 3200×1600; grim PNG 4 667 258 bytes
 - SHA-256 `d5b1fd42e2205c08c0565ffc6dabe48bb260b34f577f4ed64d09283e0c30fbe2`
 - Receipt on host: `~/scratch/w7B-noca-sync/jwm1-hyprland-smoke.json`
+
+## Skydive / Skydrift real-time loop (#14227, workbook #82)
+
+Paired module: `platforms/linux/cua_skydrift_loop.py` + `scripts/bench_skydrift_hyprland.py`.
+
+| Primitive | Implementation on `linux-hyprland` |
+|-----------|-----------------------------------|
+| Diff-only frame push + warm session | `HyprlandWarmSession` reuses one `HyprlandVisualNative`; `push_frame_if_changed` SHA-256-skips static grim PNGs |
+| Capture-timestamp stale discard | NDJSON actions carry `ground_capture_monotonic_ns` / `ground_frame_seq`; `discard_if_stale` drops before ydotool/wtype |
+| Line-streamed primitives | `run_streamed_primitive` parses one NDJSON line per dispatch (`move` / `click` today) |
+| 5-stage wall clock | `StageLatency`: capture → transport (0 in-proc) → vision prefill → decode → dispatch; `wait_to_inject_ms` + `stale_discards` |
+| Monotonic safety | `deterministic_gate` first; `merge_safety` lets neural probes only raise severity (Skydrift `safety/gate.py` invariant) |
+
+NOCA reconciler `state_id` / `provider_generation` guards remain the HTTP-service truth; this loop layer is the **Skydive-style fast path** for local agents (Darkhorse / omacom / CUA driver) sitting on the same grim/hyprctl/ydotool stack.
+
+Bench: `PYTHONPATH=controllers/computer_controller python scripts/bench_skydrift_hyprland.py` on a logged-in Hyprland session (jwm1).

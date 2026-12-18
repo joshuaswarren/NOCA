@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import os
+import statistics
+import sys
+import time
+
+from computer_controller.platforms.linux.cua_skydrift_loop import (
+    HyprlandWarmSession,
+    SafetySeverity,
+    SafetyVerdict,
+    run_streamed_primitive,
+)
+from computer_controller.platforms.linux.hyprland import create_linux_visual_native
+
+
+def main() -> int:
+    native = create_linux_visual_native(env=os.environ)
+    cap = native.capabilities()
+    if not cap.capture_ready:
+        print(json.dumps({"error": "capture_not_ready", "reason": cap.reason}))
+        return 1
+    session = HyprlandWarmSession(native=native)
+    deadline = 10**18
+    session.push_frame_if_changed(deadline_ns=deadline)
+    warm2 = session.push_frame_if_changed(deadline_ns=deadline)
+    cx, cy = native.cursor_position(deadline)
+    trials = []
+    for _ in range(5):
+        t0 = time.monotonic_ns()
+        frame = session.push_frame_if_changed(deadline_ns=deadline)
+        line = json.dumps(
+            {
+                "type": "move",
+                "x": cx,
+                "y": cy,
+                "ground_capture_monotonic_ns": frame.captured_monotonic_ns,
+                "ground_frame_seq": frame.seq,
+            }
+        )
+        result, trace = run_streamed_primitive(
+            session,
+            line,
+            deadline_ns=deadline,
+            neural_gate=lambda a: SafetyVerdict(SafetySeverity.ALLOW, "neural-skip"),
+        )
+        trials.append(
+            {
+                "result": result,
+                "latency": trace.as_dict(),
+                "wall_ms": (time.monotonic_ns() - t0) / 1e6,
+            }
+        )
+    totals = [t["latency"]["total_ms"] for t in trials]
+    report = {
+        "host": os.environ.get("HOSTNAME", "unknown"),
+        "provider": getattr(native, "provider", "?"),
+        "warm_duplicate_skip": not warm2.pushed,
+        "trials": trials,
+        "median_total_ms": statistics.median(totals),
+        "max_total_ms": max(totals),
+        "under_1s": all(x < 1000 for x in totals),
+        "note": "vision_prefill_ms/decode_ms=0; native capture+dispatch floor only",
+    }
+    print(json.dumps(report, indent=2))
+    return 0 if report["under_1s"] else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
