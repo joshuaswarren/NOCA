@@ -146,6 +146,12 @@ def run_streamed_primitive(
     )
     if merged.severity == SafetySeverity.DENY:
         return {"status": "blocked", "safety": merged.rule_id}, trace
+    if merged.severity == SafetySeverity.CONFIRM:
+        return {
+            "status": "confirm_required",
+            "safety": merged.rule_id,
+            "detail": merged.detail,
+        }, trace
     t_cap0 = time.monotonic_ns()
     if frame is None:
         frame = session.push_frame_if_changed(deadline_ns=deadline_ns)

@@ -84,6 +84,53 @@ class HyprlandVisualNativeTests(unittest.TestCase):
         )
         self.assertEqual(roots[0].app_name, "kitty")
 
+    def test_ydotool_button_masks_wtype_separator_and_socket_probe(self) -> None:
+        from computer_controller.contracts.scalars import MouseButton
+        from computer_controller.services.input_controller import _LinuxYdotoolWtypeBackend
+
+        backend = _LinuxYdotoolWtypeBackend()
+        calls: list[list[str]] = []
+        with mock.patch(
+            "computer_controller.services.input_controller.subprocess.run",
+            side_effect=lambda cmd, **kw: calls.append(list(cmd)),
+        ):
+            backend.button_down(MouseButton.LEFT)
+            backend.button_up(MouseButton.LEFT)
+            backend.button_down(MouseButton.RIGHT)
+            backend.button_up(MouseButton.RIGHT)
+            backend.button_down(MouseButton.MIDDLE)
+            backend.button_up(MouseButton.MIDDLE)
+            backend.text_down(ord("-"))
+        self.assertEqual(
+            calls,
+            [
+                ["ydotool", "click", "0x40"],
+                ["ydotool", "click", "0x80"],
+                ["ydotool", "click", "0x41"],
+                ["ydotool", "click", "0x81"],
+                ["ydotool", "click", "0x42"],
+                ["ydotool", "click", "0x82"],
+                ["wtype", "--", "-"],
+            ],
+        )
+        with mock.patch.dict(
+            os.environ,
+            {
+                "XDG_SESSION_TYPE": "wayland",
+                "WAYLAND_DISPLAY": "wayland-1",
+                "XDG_RUNTIME_DIR": "/nonexistent-noca-test-dir",
+                "YDOTOOL_SOCKET": "",
+            },
+            clear=False,
+        ), mock.patch(
+            "computer_controller.services.input_controller.shutil.which",
+            side_effect=lambda name: f"/usr/bin/{name}",
+        ), mock.patch(
+            "computer_controller.services.input_controller.os.path.exists",
+            return_value=False,
+        ):
+            self.assertFalse(backend.probe())
+
 
 if __name__ == "__main__":
     unittest.main()

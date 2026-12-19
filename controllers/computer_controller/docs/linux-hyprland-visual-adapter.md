@@ -37,36 +37,41 @@ unaffected. Only the Computer controller (:8000) visual/input path differs.
 Apps on XWayland still appear in `hyprctl clients`; window captures use grim geometry
 on the Wayland surface. Pure X11-only workflows remain on the `linux-x11` provider.
 
-## Upstream PR (NVIDIA/NOCA)
+## Upstream status (NVIDIA/NOCA)
 
-Fork branch: `joshuaswarren/NOCA` → `w7b/linux-hyprland-computer-controller` (commit
-`f0aa8795a21e9155fa5503e3eb05717bd481ec18`).
-
-Open against `NVIDIA/NOCA` `main` with title **feat(computer): Hyprland Wayland visual
-adapter** — summary: grim/hyprctl capture + enumeration/preflight; ydotool/wtype input via
-`ydotool_wtype` backend; `create_linux_visual_native()` in lifespan; lazy `platforms.linux`
-imports; unit tests in `test_hyprland_visual_native.py`.
+`NVIDIA/NOCA` `CONTRIBUTING.md` currently states: *"This project is currently not
+accepting contributions. Please do not open pull requests."* Do **not** open an
+external PR until upstream changes that policy; open a feature-request GitHub Issue
+if desired and pin the fork branch `joshuaswarren/NOCA` →
+`w7b/linux-hyprland-computer-controller` in downstream packaging.
 
 ## Omarchy / omacom packaging
 
-Planned split:
+Planned split (not yet committed in either repo as of 2026-12-18):
 
-1. **omarchy-pkgs** — `omarchy-noca` metapackage: `grim`, `ydotool`, `wtype`,
-   `python-google-re2`, user `ydotoold.service`, `omarchy-noca-computer.service` with
-   `WAYLAND_DISPLAY` + `HYPRLAND_INSTANCE_SIGNATURE` from the logged-in Hyprland session.
-2. **omarchy-local-ai** — `omarchy-local-ai noca up --computer` plus catalog profile
-   documenting `linux-hyprland` and TLS token paths under `~/.local/share/omarchy/noca/`.
+1. **omarchy-pkgs** — `pkgbuilds/omarchy-noca`: metapackage depending on `grim`,
+   `ydotool`, `wtype`, `python-google-re2`, shipping user `ydotoold.service` and
+   `omarchy-noca-computer.service` with `WAYLAND_DISPLAY` +
+   `HYPRLAND_INSTANCE_SIGNATURE` from the logged-in Hyprland session.
+2. **omarchy-local-ai** — runtime/catalog TOML entry documenting `linux-hyprland`
+   and TLS token paths under `~/.local/share/omarchy/noca/`.
 
-Pin fork commit until upstream merges; then switch to NVIDIA/NOCA release tags.
+Pin fork commit until upstream accepts PRs and cuts a release tag.
 
 ## jwm1 verification (2026-12-18)
 
 Logged-in Hyprland on **jwm1-linux** (Omarchy):
 
-- Provider `linux-hyprland`, `capture_ready` / `xtest_ready` true
-- Virtual desktop 3200×1600; grim PNG 4 667 258 bytes
-- SHA-256 `d5b1fd42e2205c08c0565ffc6dabe48bb260b34f577f4ed64d09283e0c30fbe2`
-- Receipt on host: `~/scratch/w7B-noca-sync/jwm1-hyprland-smoke.json`
+- `grim` `1.5.0-2`, `ydotool` `1.0.4-3`, `wtype` `0.4-2`, and `hyprctl` installed.
+- Smoke receipt (`~/scratch/w7B-noca-sync/jwm1-hyprland-smoke.json`): provider
+  `linux-hyprland`, `capture_ready: true`, virtual desktop 3200×1600, grim PNG
+  4 667 258 bytes, SHA-256
+  `d5b1fd42e2205c08c0565ffc6dabe48bb260b34f577f4ed64d09283e0c30fbe2`.
+- Caveat: `ydotoold.service` is not present on `jwm1` and
+  `/run/user/1000/.ydotool_socket` does not exist; the smoke receipt reported
+  `xtest_ready: true` only because `_probe_ydotool` checked `which("ydotool")`
+  instead of the socket. `jwm1-skydrift-bench.json` failed to connect to
+  `/run/user/1000/.ydotool_socket`.
 
 ## Skydive / Skydrift real-time loop (#14227, workbook #82)
 

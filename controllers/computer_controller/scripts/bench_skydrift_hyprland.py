@@ -33,15 +33,15 @@ def main() -> int:
         print(json.dumps({"error": "capture_not_ready", "reason": cap.reason}))
         return 1
     session = HyprlandWarmSession(native=native)
-    deadline = 10**18
-    session.push_frame_if_changed(deadline_ns=deadline)
-    warm2 = session.push_frame_if_changed(deadline_ns=deadline)
-    cx, cy = native.cursor_position(deadline)
+    deadline_ns = time.monotonic_ns() + 60_000_000_000
+    session.push_frame_if_changed(deadline_ns=deadline_ns)
+    warm2 = session.push_frame_if_changed(deadline_ns=deadline_ns)
+    cx, cy = native.cursor_position(deadline_ns)
     trials = []
     for _ in range(5):
         t0 = time.monotonic_ns()
         t_cap = time.monotonic_ns()
-        frame = session.push_frame_if_changed(deadline_ns=deadline)
+        frame = session.push_frame_if_changed(deadline_ns=deadline_ns)
         capture_wall_ms = (time.monotonic_ns() - t_cap) / 1e6
         line = json.dumps(
             {
@@ -55,10 +55,11 @@ def main() -> int:
         result, trace = run_streamed_primitive(
             session,
             line,
-            deadline_ns=deadline,
+            deadline_ns=deadline_ns,
             frame=frame,
             neural_gate=lambda a: SafetyVerdict(SafetySeverity.ALLOW, "neural-skip"),
         )
+        trace.capture_ms = capture_wall_ms
         trials.append(
             {
                 "result": result,

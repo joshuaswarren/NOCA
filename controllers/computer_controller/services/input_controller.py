@@ -1416,17 +1416,27 @@ class _LinuxYdotoolWtypeBackend(_BaseBackend):
     }
     _BUTTON_DOWN = {
         MouseButton.LEFT: "0x40",
-        MouseButton.RIGHT: "0x04",
-        MouseButton.MIDDLE: "0x10",
+        MouseButton.RIGHT: "0x41",
+        MouseButton.MIDDLE: "0x42",
     }
     _BUTTON_UP = {
         MouseButton.LEFT: "0x80",
-        MouseButton.RIGHT: "0x08",
-        MouseButton.MIDDLE: "0x20",
+        MouseButton.RIGHT: "0x81",
+        MouseButton.MIDDLE: "0x82",
     }
 
     def probe(self) -> bool:
-        return shutil.which("ydotool") is not None and shutil.which("wtype") is not None
+        if os.environ.get("XDG_SESSION_TYPE", "").strip().lower() != "wayland" and not os.environ.get("WAYLAND_DISPLAY", "").strip():
+            return False
+        if shutil.which("ydotool") is None or shutil.which("wtype") is None:
+            return False
+        explicit = os.environ.get("YDOTOOL_SOCKET", "").strip()
+        if explicit:
+            return os.path.exists(explicit)
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        candidates = [os.path.join(runtime_dir, ".ydotool_socket")] if runtime_dir else []
+        candidates.append("/tmp/.ydotool_socket")
+        return any(os.path.exists(path) for path in candidates)
 
     def _wtype_key(self, key: str) -> str | None:
         normalized = key.lower()
@@ -1493,7 +1503,7 @@ class _LinuxYdotoolWtypeBackend(_BaseBackend):
 
     def text_down(self, utf16_unit: int) -> _SubmissionState:
         character = chr(utf16_unit)
-        return self._wtype(character)
+        return self._wtype("--", character)
 
     def text_up(self, utf16_unit: int) -> _SubmissionState:
         del utf16_unit
@@ -2720,7 +2730,7 @@ def get_input_backend_status() -> dict[str, object]:
 
     loaded_backends = {
         name: _load_backend(name)
-        for name in ("sendinput", "xlib_xtest", "quartz", "pyautogui")
+        for name in ("ydotool_wtype", "sendinput", "xlib_xtest", "quartz", "pyautogui")
     }
     availability = {
         name: backend is not None for name, backend in loaded_backends.items()
