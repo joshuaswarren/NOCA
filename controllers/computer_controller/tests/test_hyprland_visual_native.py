@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 from unittest.mock import MagicMock
@@ -18,6 +20,14 @@ from computer_controller.services.input_controller import (
     _LinuxYdotoolWtypeBackend,
     _SubmissionState,
 )
+
+
+def _png_bytes(width: int, height: int) -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        body = tag + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
 
 
 WAYLAND_ENV = {
@@ -105,7 +115,11 @@ def _hypr_runner(clients=None, monitors=None, active=None, cursor="5,6"):
         if cmd[:2] == ["hyprctl", "activewindow"]:
             return MagicMock(stdout=json.dumps(active))
         if cmd[0] == "grim":
-            Path(cmd[-1]).write_bytes(b"\x89PNG\r\n\x1a\nfake-png")
+            geo = cmd[2]
+            scale = float(cmd[cmd.index("-s") + 1]) if "-s" in cmd else 1.0
+            _, size = geo.split(" ", 1)
+            w, h = (int(v) for v in size.replace("x", ",").split(","))
+            Path(cmd[-1]).write_bytes(_png_bytes(round(w * scale), round(h * scale)))
             return MagicMock(stdout="")
         raise AssertionError(cmd)
 
@@ -290,6 +304,73 @@ class HyprlandCaptureTests(unittest.TestCase):
         self.assertEqual(capture.display_id, "DP-1")
         self.assertEqual(capture.bounds.x, 1920)
         self.assertEqual(grim_geos, ["1920,0 2560x1440"])
+
+    def test_capture_display_scale_matches_png_pixels(self) -> None:
+        monitors = [
+            MONITORS[0],
+            {
+                "name": "DP-1",
+                "x": 1920,
+                "y": 0,
+                "width": 2560,
+                "height": 1440,
+                "scale": 2.0,
+                "transform": 0,
+                "focused": False,
+            },
+        ]
+        grim_args = []
+
+        def runner(args, **kwargs):
+            if list(args)[0] == "grim":
+                grim_args.append(list(args))
+            return _hypr_runner(monitors=monitors)(args, **kwargs)
+
+        native = _native(runner=runner)
+        capture = native.capture(
+            absolute_deadline_monotonic_ns=10**18,
+            media_type="image/png",
+            display_id="DP-1",
+        )
+        self.assertEqual(capture.bounds.width, 1280)
+        self.assertEqual(capture.bounds.height, 720)
+        self.assertEqual(capture.scale, 2.0)
+        self.assertEqual(grim_args[0][grim_args[0].index("-s") + 1], "2")
+        pixel_w, pixel_h = struct.unpack(">II", capture.image_bytes[16:24])
+        self.assertEqual((pixel_w, pixel_h), (2560, 1440))
+
+    def test_capture_full_desktop_uses_greatest_scale(self) -> None:
+        monitors = [
+            MONITORS[0],
+            {
+                "name": "DP-1",
+                "x": 1920,
+                "y": 0,
+                "width": 2560,
+                "height": 1440,
+                "scale": 2.0,
+                "transform": 0,
+                "focused": False,
+            },
+        ]
+        grim_args = []
+
+        def runner(args, **kwargs):
+            if list(args)[0] == "grim":
+                grim_args.append(list(args))
+            return _hypr_runner(monitors=monitors)(args, **kwargs)
+
+        native = _native(runner=runner)
+        capture = native.capture(
+            absolute_deadline_monotonic_ns=10**18,
+            media_type="image/png",
+        )
+        self.assertEqual(capture.bounds.width, 3200)
+        self.assertEqual(capture.bounds.height, 1080)
+        self.assertEqual(capture.scale, 2.0)
+        self.assertEqual(grim_args[0][grim_args[0].index("-s") + 1], "2")
+        pixel_w, pixel_h = struct.unpack(">II", capture.image_bytes[16:24])
+        self.assertEqual((pixel_w, pixel_h), (6400, 2160))
 
     def test_capture_unknown_display_fails(self) -> None:
         native = _native()

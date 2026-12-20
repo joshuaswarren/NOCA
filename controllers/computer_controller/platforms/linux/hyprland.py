@@ -1,6 +1,6 @@
 """Hyprland / Wayland visual backend (grim + hyprctl)."""
 from __future__ import annotations
-import json, os, platform, shutil, subprocess, tempfile, threading, time
+import json, os, platform, shutil, struct, subprocess, tempfile, threading, time
 from dataclasses import dataclass
 from typing import Any, Mapping
 from computer_controller.contracts.scalars import RootKind
@@ -11,6 +11,10 @@ from computer_controller.platforms.linux.x11 import (
 )
 class HyprlandUnavailable(X11Unavailable):
     pass
+def _png_pixel_size(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", data[16:24])
 def _address_to_surface_id(address: str) -> int:
     value = int(str(address).replace('0x',''), 16)
     return value & 0x7FFFFFFF or 1
@@ -145,12 +149,18 @@ class HyprlandVisualNative:
                     width=int(sz[0]),
                     height=int(sz[1]),
                 )
+        if resolved_display is not None:
+            capture_scale = resolved_display.scale
+        elif bounds == geometry.virtual_bounds:
+            capture_scale = max((d.scale for d in geometry.displays), default=1.0)
+        else:
+            capture_scale = self._scale_for_bounds(geometry, bounds)
         geo=f"{bounds.x},{bounds.y} {bounds.width}x{bounds.height}"
         with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp: path=tmp.name
         try:
             grim_timeout = float(self._env.get('NOCA_GRIM_TIMEOUT_SEC', '10') or 10)
             self._runner(
-                ['grim', '-g', geo, path],
+                ['grim', '-g', geo, '-s', format(capture_scale, 'g'), path],
                 check=True,
                 env=self._subprocess_env(),
                 timeout=grim_timeout,
@@ -160,9 +170,17 @@ class HyprlandVisualNative:
         finally:
             try: os.unlink(path)
             except OSError: pass
+        pixel_size = _png_pixel_size(image_bytes)
+        if pixel_size is not None:
+            expected = (
+                round(bounds.width * capture_scale),
+                round(bounds.height * capture_scale),
+            )
+            if abs(pixel_size[0] - expected[0]) > 1 or abs(pixel_size[1] - expected[1]) > 1:
+                raise HyprlandUnavailable('capture_geometry_mismatch')
         cursor=self.cursor_position(absolute_deadline_monotonic_ns)
         return NativeCapture(image_bytes=image_bytes, media_type='image/png', bounds=bounds,
-            scale=1.0 if resolved_display is None else resolved_display.scale,
+            scale=capture_scale,
             display_id=None if resolved_display is None else resolved_display.display_id,
             cursor_position=cursor, captured_at=_timestamp(), focused_window=self._focused_root(geometry.transform))
     def enumerate_roots_with_generation(self, *, absolute_deadline_monotonic_ns:int, include_transient:bool, pid:int|None)->tuple[int,tuple[NativeRoot,...]]:
@@ -191,6 +209,13 @@ class HyprlandVisualNative:
             occluded=hit_id is not None and hit_id!=surface_id
             hits.append(NativePointHit(x=x,y=y,hit_surface_id=hit_id,occluded=occluded,occluder_class=hit.app_name if occluded and hit else None))
         return NativeWindowPreflight(root=root, active_surface_id=active, focus_surface_id=focus, points=tuple(hits))
+    @staticmethod
+    def _scale_for_bounds(geometry:NativeScreenGeometry, bounds:NativeRect)->float:
+        cx=bounds.x+bounds.width//2; cy=bounds.y+bounds.height//2
+        for d in geometry.displays:
+            b=d.bounds
+            if b.x<=cx<b.x+b.width and b.y<=cy<b.y+b.height: return d.scale
+        return max((d.scale for d in geometry.displays), default=1.0)
     def _focused_root(self, transform:X11CoordinateTransform)->NativeRoot|None:
         client=next((c for c in self._clients() if c.focus), None)
         return None if client is None else self._to_native_root(client, transform)
