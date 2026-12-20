@@ -201,17 +201,44 @@ class HyprlandVisualNativeTests(unittest.TestCase):
                 "width": 2560,
                 "height": 1440,
                 "scale": 2.0,
+                "transform": 0,
                 "focused": False,
             },
         ]
         native = _native(runner=_hypr_runner(monitors=monitors))
         geometry = native.screen_geometry(absolute_deadline_monotonic_ns=10**18)
-        self.assertEqual(geometry.virtual_bounds.width, 4480)
-        self.assertEqual(geometry.virtual_bounds.height, 1440)
+        self.assertEqual(geometry.virtual_bounds.width, 3200)
+        self.assertEqual(geometry.virtual_bounds.height, 1080)
         self.assertEqual(len(geometry.displays), 2)
         primary = next(d for d in geometry.displays if d.primary)
         self.assertEqual(primary.display_id, "eDP-1")
         self.assertEqual(primary.scale, 1.0)
+        scaled = next(d for d in geometry.displays if d.display_id == "DP-1")
+        self.assertEqual(scaled.bounds.width, 1280)
+        self.assertEqual(scaled.bounds.height, 720)
+        self.assertEqual(scaled.scale, 2.0)
+
+    def test_screen_geometry_rotated_monitor(self) -> None:
+        monitors = [
+            MONITORS[0],
+            {
+                "name": "DP-1",
+                "x": 1920,
+                "y": 0,
+                "width": 2560,
+                "height": 1440,
+                "scale": 2.0,
+                "transform": 1,
+                "focused": False,
+            },
+        ]
+        native = _native(runner=_hypr_runner(monitors=monitors))
+        geometry = native.screen_geometry(absolute_deadline_monotonic_ns=10**18)
+        rotated = next(d for d in geometry.displays if d.display_id == "DP-1")
+        self.assertEqual(rotated.bounds.width, 720)
+        self.assertEqual(rotated.bounds.height, 1280)
+        self.assertEqual(geometry.virtual_bounds.width, 2640)
+        self.assertEqual(geometry.virtual_bounds.height, 1280)
 
     def test_cursor_position(self) -> None:
         native = _native(runner=_hypr_runner(cursor="123,456"))

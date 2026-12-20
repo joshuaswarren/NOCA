@@ -100,9 +100,14 @@ class HyprlandVisualNative:
         if not monitors: raise HyprlandUnavailable('display_geometry_unavailable')
         displays=[]
         for idx,m in enumerate(monitors):
+            scale=float(m.get('scale',1.0) or 1.0)
+            transform=int(m.get('transform',0) or 0)
+            width=int(m.get('width',0)); height=int(m.get('height',0))
+            logical_w=round(width/scale); logical_h=round(height/scale)
+            if transform % 2: logical_w,logical_h=logical_h,logical_w
             displays.append(NativeDisplay(display_id=str(m.get('name',f'MONITOR-{idx}')),
-                bounds=NativeRect(x=int(m.get('x',0)),y=int(m.get('y',0)),width=int(m.get('width',0)),height=int(m.get('height',0))),
-                scale=float(m.get('scale',1.0) or 1.0), primary=bool(m.get('focused', idx==0))))
+                bounds=NativeRect(x=int(m.get('x',0)),y=int(m.get('y',0)),width=logical_w,height=logical_h),
+                scale=scale, primary=bool(m.get('focused', idx==0))))
         primary=next((d for d in displays if d.primary), displays[0])
         transform=X11CoordinateTransform(root_origin_desktop_x=-primary.bounds.x, root_origin_desktop_y=-primary.bounds.y,
             root_width=primary.bounds.width, root_height=primary.bounds.height)
