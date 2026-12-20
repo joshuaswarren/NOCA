@@ -19,7 +19,8 @@ Otherwise the existing `linux-x11` adapter is used (XWayland / GNOME / lab VMs).
 | Screenshots | `grim -g '<geo>'` |
 | Monitors / windows / cursor | `hyprctl monitors -j`, `clients -j`, `cursorpos` |
 | Pointer | `ydotool mousemove --absolute` + click bitmasks |
-| Keyboard / text | `wtype` (`-P`/`-p` modifiers, literal UTF-8 for type) |
+| Keyboard | `ydotool key <evdev-code>:<0|1>` (hold-capable; `:1` down, `:0` up) |
+| Text | `wtype -- <char>` per UTF-16 unit (literal UTF-8; wtype cannot hold keys) |
 | OCC preflight | hyprctl client stacking + bounds (same surface ids as enumerate) |
 
 ## Input backend
