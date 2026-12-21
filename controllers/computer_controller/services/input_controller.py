@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import importlib
+import subprocess
+import shutil
 import logging
 import math
 import os
@@ -1378,6 +1380,149 @@ class WindowsSendInputExecutor:
                 session.record_key_up(str(event.ledger_identity))
 
 
+
+
+class _LinuxYdotoolWtypeBackend(_BaseBackend):
+    name = "ydotool_wtype"
+    supports_unicode_text = True
+
+    # evdev KEY_* codes (linux/input-event-codes.h). ydotool key takes
+    # KEYCODE:PRESSED pairs, so :1 holds a key down and :0 releases it —
+    # the only hold-capable path on Wayland (wtype exits per call and
+    # auto-releases modifiers, so it cannot hold arbitrary keys).
+    _YDOTOOL_KEYCODES = {
+        "esc": 1, "escape": 1,
+        "1": 2, "2": 3, "3": 4, "4": 5, "5": 6,
+        "6": 7, "7": 8, "8": 9, "9": 10, "0": 11,
+        "minus": 12, "-": 12, "equal": 13, "=": 13,
+        "backspace": 14, "tab": 15,
+        "q": 16, "w": 17, "e": 18, "r": 19, "t": 20,
+        "y": 21, "u": 22, "i": 23, "o": 24, "p": 25,
+        "leftbrace": 26, "[": 26, "rightbrace": 27, "]": 27,
+        "enter": 28, "return": 28,
+        "leftctrl": 29, "lctrl": 29, "ctrl": 29, "control": 29,
+        "a": 30, "s": 31, "d": 32, "f": 33, "g": 34,
+        "h": 35, "j": 36, "k": 37, "l": 38,
+        "semicolon": 39, ";": 39, "apostrophe": 40, "'": 40,
+        "grave": 41, "`": 41,
+        "leftshift": 42, "lshift": 42, "shift": 42,
+        "backslash": 43, "\\": 43,
+        "z": 44, "x": 45, "c": 46, "v": 47, "b": 48,
+        "n": 49, "m": 50,
+        "comma": 51, ",": 51, "dot": 52, ".": 52, "slash": 53, "/": 53,
+        "rightshift": 54, "rshift": 54,
+        "leftalt": 56, "lalt": 56, "alt": 56,
+        "space": 57, "spacebar": 57,
+        "capslock": 58,
+        "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63,
+        "f6": 64, "f7": 65, "f8": 66, "f9": 67, "f10": 68,
+        "numlock": 69, "scrolllock": 70,
+        "kpenter": 96,
+        "rightctrl": 97, "rctrl": 97,
+        "rightalt": 100, "ralt": 100,
+        "home": 102, "up": 103, "pageup": 104, "pgup": 104,
+        "left": 105, "right": 106, "end": 107, "down": 108,
+        "pagedown": 109, "pgdn": 109,
+        "insert": 110, "ins": 110, "delete": 111, "del": 111,
+        "f11": 87, "f12": 88,
+        "leftmeta": 125, "lmeta": 125, "meta": 125, "super": 125,
+        "cmd": 125, "command": 125, "win": 125, "logo": 125,
+        "rightmeta": 126, "rmeta": 126, "rightsuper": 126,
+        "f13": 183, "f14": 184, "f15": 185, "f16": 186, "f17": 187,
+        "f18": 188, "f19": 189, "f20": 190, "f21": 191, "f22": 192,
+        "f23": 193, "f24": 194,
+    }
+    _BUTTON_DOWN = {
+        MouseButton.LEFT: "0x40",
+        MouseButton.RIGHT: "0x41",
+        MouseButton.MIDDLE: "0x42",
+    }
+    _BUTTON_UP = {
+        MouseButton.LEFT: "0x80",
+        MouseButton.RIGHT: "0x81",
+        MouseButton.MIDDLE: "0x82",
+    }
+
+    def probe(self) -> bool:
+        if os.environ.get("XDG_SESSION_TYPE", "").strip().lower() != "wayland" and not os.environ.get("WAYLAND_DISPLAY", "").strip():
+            return False
+        if shutil.which("ydotool") is None or shutil.which("wtype") is None:
+            return False
+        explicit = os.environ.get("YDOTOOL_SOCKET", "").strip()
+        if explicit:
+            return os.path.exists(explicit)
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        candidates = [os.path.join(runtime_dir, ".ydotool_socket")] if runtime_dir else []
+        candidates.append("/tmp/.ydotool_socket")
+        return any(os.path.exists(path) for path in candidates)
+
+    def _ydotool_keycode(self, key: str) -> int | None:
+        return self._YDOTOOL_KEYCODES.get(key.lower())
+
+    def supports(
+        self,
+        operation: str,
+        *,
+        keys: tuple[str, ...] = (),
+        text: str | None = None,
+    ) -> bool:
+        if operation in {"key_press", "hotkey", "hold_key"}:
+            return all(self._ydotool_keycode(key) is not None for key in keys)
+        if operation == "type":
+            return text is not None
+        del keys, text
+        return operation in {
+            "move",
+            "click",
+            "mouse_down",
+            "mouse_up",
+            "drag",
+        }
+
+    def _ydotool(self, *args: str) -> _SubmissionState:
+        subprocess.run(["ydotool", *args], check=True, timeout=5.0)
+        return _SubmissionState.SUBMITTED
+
+    def _wtype(self, *args: str) -> _SubmissionState:
+        subprocess.run(["wtype", *args], check=True, timeout=5.0)
+        return _SubmissionState.SUBMITTED
+
+    def move(self, x: int, y: int) -> _SubmissionState:
+        return self._ydotool("mousemove", "--absolute", str(x), str(y))
+
+    def button_down(self, button: MouseButton) -> _SubmissionState:
+        code = self._BUTTON_DOWN.get(button)
+        if code is None:
+            return _SubmissionState.NOT_SUBMITTED
+        return self._ydotool("click", code)
+
+    def button_up(self, button: MouseButton) -> _SubmissionState:
+        code = self._BUTTON_UP.get(button)
+        if code is None:
+            return _SubmissionState.NOT_SUBMITTED
+        return self._ydotool("click", code)
+
+    def key_down(self, key: str) -> _SubmissionState:
+        code = self._ydotool_keycode(key)
+        if code is None:
+            return _SubmissionState.NOT_SUBMITTED
+        return self._ydotool("key", f"{code}:1")
+
+    def key_up(self, key: str) -> _SubmissionState:
+        code = self._ydotool_keycode(key)
+        if code is None:
+            return _SubmissionState.NOT_SUBMITTED
+        return self._ydotool("key", f"{code}:0")
+
+    def text_down(self, utf16_unit: int) -> _SubmissionState:
+        character = chr(utf16_unit)
+        return self._wtype("--", character)
+
+    def text_up(self, utf16_unit: int) -> _SubmissionState:
+        del utf16_unit
+        return _SubmissionState.SUBMITTED
+
+
 class _LinuxXTestBackend(_BaseBackend):
     name = "xlib_xtest"
     scroll_button_pairs = True
@@ -2435,6 +2580,7 @@ class MacQuartzInputExecutor:
 
 
 _BACKEND_FACTORIES: dict[str, Callable[[], _InputBackend]] = {
+    "ydotool_wtype": _LinuxYdotoolWtypeBackend,
     "pyautogui": _PyAutoGUIBackend,
     "sendinput": _WindowsSendInputBackend,
     "xlib_xtest": _LinuxXTestBackend,
@@ -2456,17 +2602,18 @@ _BACKEND_ORDER = {
         "hold_key": ("sendinput", "pyautogui"),
         "type": ("sendinput", "pyautogui"),
     },
+    
     "Linux": {
-        "move": ("pyautogui",),
+        "move": ("ydotool_wtype", "pyautogui"),
         "scroll": ("pyautogui",),
-        "click": ("xlib_xtest", "pyautogui"),
-        "mouse_down": ("xlib_xtest", "pyautogui"),
-        "mouse_up": ("xlib_xtest", "pyautogui"),
-        "drag": ("xlib_xtest", "pyautogui"),
-        "key_press": ("pyautogui",),
-        "hotkey": ("pyautogui",),
-        "hold_key": ("pyautogui",),
-        "type": ("pyautogui",),
+        "click": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+        "mouse_down": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+        "mouse_up": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+        "drag": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+        "key_press": ("ydotool_wtype", "pyautogui"),
+        "hotkey": ("ydotool_wtype", "pyautogui"),
+        "hold_key": ("ydotool_wtype", "pyautogui"),
+        "type": ("ydotool_wtype", "pyautogui"),
     },
     "Darwin": {
         "move": ("pyautogui",),
@@ -2596,7 +2743,7 @@ def get_input_backend_status() -> dict[str, object]:
 
     loaded_backends = {
         name: _load_backend(name)
-        for name in ("sendinput", "xlib_xtest", "quartz", "pyautogui")
+        for name in ("ydotool_wtype", "sendinput", "xlib_xtest", "quartz", "pyautogui")
     }
     availability = {
         name: backend is not None for name, backend in loaded_backends.items()

@@ -768,7 +768,7 @@ class InputSequenceTests(unittest.TestCase):
     def _set_unavailable_factories(self):
         input_controller._BACKEND_FACTORIES = {
             name: self._unavailable
-            for name in ("pyautogui", "sendinput", "xlib_xtest", "quartz")
+            for name in ("ydotool_wtype", "pyautogui", "sendinput", "xlib_xtest", "quartz")
         }
         input_controller._BACKEND_CACHE = {}
 
@@ -1210,14 +1210,14 @@ class InputSequenceTests(unittest.TestCase):
                 "type": ("sendinput", "pyautogui"),
             },
             "Linux": {
-                "move": ("pyautogui",),
+                "move": ("ydotool_wtype", "pyautogui"),
                 "scroll": ("pyautogui",),
-                "click": ("xlib_xtest", "pyautogui"),
-                "drag": ("xlib_xtest", "pyautogui"),
-                "key_press": ("pyautogui",),
-                "hotkey": ("pyautogui",),
-                "hold_key": ("pyautogui",),
-                "type": ("pyautogui",),
+                "click": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+                "drag": ("ydotool_wtype", "xlib_xtest", "pyautogui"),
+                "key_press": ("ydotool_wtype", "pyautogui"),
+                "hotkey": ("ydotool_wtype", "pyautogui"),
+                "hold_key": ("ydotool_wtype", "pyautogui"),
+                "type": ("ydotool_wtype", "pyautogui"),
             },
             "Darwin": {
                 "move": ("pyautogui",),
@@ -1573,7 +1573,7 @@ class NativeBackendTests(unittest.TestCase):
                 name: (lambda: backend)
                 if name == "sendinput"
                 else (lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
-                for name in ("pyautogui", "sendinput", "xlib_xtest", "quartz")
+                for name in ("ydotool_wtype", "pyautogui", "sendinput", "xlib_xtest", "quartz")
             }
             input_controller._BACKEND_CACHE = {}
             authority = PhysicalInputAuthority()

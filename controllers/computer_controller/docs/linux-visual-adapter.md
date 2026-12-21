@@ -16,8 +16,9 @@ are true:
 
 The adapter copies environment values for capability diagnostics. It never
 sets `DISPLAY`, changes `XAUTHORITY`, invents an X server, or mutates process
-environment. A declared Wayland session fails closed even when XWayland also
-sets `DISPLAY`; no Wayland capture or input behavior is advertised.
+environment. A declared Wayland session fails closed on `linux-x11` even when
+XWayland also sets `DISPLAY`; on Hyprland it is instead served by the
+`linux-hyprland` provider described below.
 
 Readiness requires capture, geometry, cursor, enumeration, visual preflight,
 pointer input, keyboard input, and held-input release together. A missing
@@ -143,8 +144,32 @@ native submission begins, an exception is never replayed through another
 backend, and uncertain held state blocks new ownership until cleanup resolves.
 
 This adapter intentionally does not provide AT-SPI semantic methods, clipboard
-paste plans, window management, Wayland capture/input, or automatic focus
-repair.
+paste plans, window management, non-Hyprland Wayland capture/input, or
+automatic focus repair.
+
+## Hyprland / Wayland provider
+
+`create_linux_visual_native()` selects `linux-hyprland` when all of the
+following are true:
+
+- the process runs on Linux in a declared Wayland session
+  (`XDG_SESSION_TYPE=wayland`) with `WAYLAND_DISPLAY` set;
+- `grim`, `hyprctl`, and `ydotool` are on `PATH`; and
+- `hyprctl version` succeeds against the current
+  `HYPRLAND_INSTANCE_SIGNATURE` socket.
+
+Otherwise the `linux-x11` adapter is used. The provider advertises
+`grim-png` capture, `hyprctl monitors/clients -j` geometry and enumeration,
+`hyprctl cursorpos` cursor readback, and the `ydotool_wtype` input backend
+(ydotool evdev key codes for hold-capable keys, `wtype` for literal text).
+Monitor geometry is reported in Hyprland logical coordinates with the
+declared per-output scale retained. The OCC window preflight re-reads
+`hyprctl` client stacking and bounds rather than EWMH. No display power,
+window management, clipboard, or AT-SPI semantic behavior is advertised on
+this provider either; each missing requirement yields a bounded
+`platform_details.unavailable_reason` such as
+`wayland_session_required`, `wayland_display_unavailable`,
+`hyprland_toolchain_unavailable`, or `ydotool_unavailable`.
 
 ## Verification
 
@@ -153,6 +178,7 @@ The deterministic shared and platform suites run with:
 ```bash
 venv/bin/python -m unittest \
   computer_controller.tests.test_linux_visual_adapter \
+  computer_controller.tests.test_hyprland_visual_native \
   computer_controller.tests.test_physical_input_authority \
   computer_controller.tests.test_service_isolation -v
 ```

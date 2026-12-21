@@ -75,7 +75,9 @@ from computer_controller.services.visual_capture import VisualCaptureError
 
 
 LINUX_PROVIDER = "linux-x11"
+LINUX_HYPR_PROVIDER = "linux-hyprland"
 LINUX_INPUT_BACKEND = "xlib_xtest"
+LINUX_HYPR_INPUT_BACKEND = "ydotool_wtype"
 LINUX_ROUNDING = RoundingRule.NEAREST_HALF_AWAY_FROM_ZERO
 
 
@@ -122,8 +124,9 @@ class LinuxInputExecutor(Protocol):
 class XTestInputExecutor:
     """Translate adapter commands into the sole native-input controller."""
 
-    def __init__(self, native: X11VisualNative) -> None:
+    def __init__(self, native: X11VisualNative, *, backend: str = LINUX_INPUT_BACKEND) -> None:
         self._native = native
+        self._backend = backend
 
     def dispatch_pointer(
         self,
@@ -171,7 +174,7 @@ class XTestInputExecutor:
                 y=y,
                 duration_seconds=request.duration_ms / 1000,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == PointerOperation.CLICK:
@@ -188,7 +191,7 @@ class XTestInputExecutor:
                     else request.interval_ms / 1000
                 ),
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == PointerOperation.MOUSE_DOWN:
@@ -199,7 +202,7 @@ class XTestInputExecutor:
                 y=y,
                 button=request.button,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == PointerOperation.DRAG:
@@ -221,7 +224,7 @@ class XTestInputExecutor:
                 button=request.button,
                 steps=request.steps,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == PointerOperation.SCROLL:
@@ -241,7 +244,7 @@ class XTestInputExecutor:
                     else request.scroll_delta_y
                 ),
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         raise LinuxVisualUnsupported(f"pointer:{operation.value}")
@@ -269,7 +272,7 @@ class XTestInputExecutor:
                 text=request.text,
                 interval_seconds=request.interval_ms / 1000,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == KeyboardOperation.KEY_PRESS:
@@ -279,7 +282,7 @@ class XTestInputExecutor:
                 presses=request.presses,
                 interval_seconds=request.interval_ms / 1000,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == KeyboardOperation.HOTKEY:
@@ -287,7 +290,7 @@ class XTestInputExecutor:
                 session,
                 keys=list(request.keys),
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         if operation == KeyboardOperation.HOLD_KEY:
@@ -296,7 +299,7 @@ class XTestInputExecutor:
                 key=request.key,
                 duration_seconds=request.duration_ms / 1000,
                 trace=trace,
-                required_backend=LINUX_INPUT_BACKEND,
+                required_backend=self._backend,
             )
             return
         raise LinuxVisualUnsupported(f"keyboard:{operation.value}")
@@ -332,8 +335,14 @@ class LinuxVisualAdapter:
         input_executor: LinuxInputExecutor | None = None,
     ) -> None:
         self._native = native
+        self._provider = getattr(native, "provider", LINUX_PROVIDER)
+        backend = (
+            LINUX_HYPR_INPUT_BACKEND
+            if self._provider == LINUX_HYPR_PROVIDER
+            else LINUX_INPUT_BACKEND
+        )
         self._scheduler = scheduler
-        self._input = input_executor or XTestInputExecutor(native)
+        self._input = input_executor or XTestInputExecutor(native, backend=backend)
 
     def close(self) -> None:
         self._native.close()
@@ -366,8 +375,12 @@ class LinuxVisualAdapter:
                     AdapterMethod.RELEASE_HELD_INPUT,
                 )
             )
-            values["pointer_backend"] = LINUX_INPUT_BACKEND
-            values["keyboard_backend"] = LINUX_INPUT_BACKEND
+            values["pointer_backend"] = (
+                LINUX_HYPR_INPUT_BACKEND
+                if self._provider == LINUX_HYPR_PROVIDER
+                else LINUX_INPUT_BACKEND
+            )
+            values["keyboard_backend"] = values["pointer_backend"]
         values["methods"] = methods
         return AdapterCapabilities(**values)
 
@@ -953,7 +966,9 @@ class LinuxVisualAdapter:
 
     @staticmethod
     def _window_surface_id(surface_identity: str) -> int | None:
-        return X11VisualNative.window_surface_id(surface_identity)
+        from computer_controller.platforms.linux.hyprland import HyprlandVisualNative
+
+        return HyprlandVisualNative.window_surface_id(surface_identity) or X11VisualNative.window_surface_id(surface_identity)
 
     @staticmethod
     def _display_id(surface_identity: str) -> str | None:
@@ -967,7 +982,7 @@ class LinuxVisualAdapter:
     def _require_context(context) -> None:
         if (
             context.platform.value != "linux"
-            or context.provider != LINUX_PROVIDER
+            or context.provider not in {LINUX_PROVIDER, LINUX_HYPR_PROVIDER}
         ):
             raise LinuxVisualUnsupported("platform_or_provider")
 

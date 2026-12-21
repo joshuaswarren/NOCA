@@ -220,13 +220,16 @@ async def lifespan(app: FastAPI):
             LINUX_PROVIDER,
             LinuxVisualAdapter,
         )
-        from computer_controller.platforms.linux.x11 import X11VisualNative
+        from computer_controller.platforms.linux.hyprland import (
+            create_linux_visual_native,
+        )
 
+        linux_native = create_linux_visual_native()
         visual_adapter = LinuxVisualAdapter(
-            native=X11VisualNative(),
+            native=linux_native,
             scheduler=scheduler,
         )
-        visual_provider = LINUX_PROVIDER
+        visual_provider = getattr(linux_native, "provider", LINUX_PROVIDER)
         visual_platform = AdapterPlatform.LINUX
         visual_valid_keys = _LINUX_VISUAL_KEYS
         visual_key_aliases = _COMMON_VISUAL_KEY_ALIASES
